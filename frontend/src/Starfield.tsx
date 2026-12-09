@@ -77,6 +77,7 @@ function InstancedStars({ stars, selected, highlightedIds, onSelect }: Omit<Scen
       args={[undefined, undefined, Math.max(stars.length, 1)]}
       onClick={(e) => {
         e.stopPropagation();
+        if (e.delta > 5) return;
         if (e.instanceId !== undefined && stars[e.instanceId]) {
           onSelect(stars[e.instanceId]);
         }
@@ -110,10 +111,12 @@ function Constellations({ selected, neighbors }: { selected: GalaxyStar | null; 
 }
 
 export function Starfield(props: SceneProps) {
+  const isTouch = typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
   return (
     <Canvas
+      dpr={isTouch ? [1, 1.5] : [1, 2]}
       camera={{ position: [0, 18, 92], fov: 55 }}
-      style={{ width: "100vw", height: "100vh", background: "#05070e" }}
+      style={{ width: "100%", height: "100dvh", background: "#05070e", touchAction: "none" }}
     >
       <ambientLight intensity={0.6} />
       <Stars radius={160} depth={60} count={2500} factor={3} fade speed={0.4} />
@@ -125,7 +128,13 @@ export function Starfield(props: SceneProps) {
       />
       <Constellations selected={props.selected} neighbors={props.neighbors} />
       <CameraRig target={props.selected} />
-      <OrbitControls enableDamping dampingFactor={0.07} minDistance={8} maxDistance={160} />
+      <OrbitControls
+        enableDamping
+        dampingFactor={0.07}
+        minDistance={8}
+        maxDistance={160}
+        touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
+      />
     </Canvas>
   );
 }
