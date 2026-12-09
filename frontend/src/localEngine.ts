@@ -2,23 +2,72 @@ import type { GalaxyStar } from "./types";
 
 let metaCache: GalaxyStar[] | null = null;
 let vecCache: Int8Array | null = null;
+let metaPromise: Promise<GalaxyStar[]> | null = null;
+let vecPromise: Promise<Int8Array> | null = null;
 const DIM = 384;
 
-async function ensureLoaded(): Promise<{ meta: GalaxyStar[]; vecs: Int8Array }> {
-  if (metaCache && vecCache) {
-    return { meta: metaCache, vecs: vecCache };
+async function fetchWithRetry(url: string, retries = 2): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} fetching ${url}`);
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+      }
+    }
   }
-  const [metaRes, vecRes] = await Promise.all([
-    fetch("/galaxy_meta.json"),
-    fetch("/galaxy_vectors.bin"),
-  ]);
-  metaCache = (await metaRes.json()) as GalaxyStar[];
-  vecCache = new Int8Array(await vecRes.arrayBuffer());
-  return { meta: metaCache, vecs: vecCache };
+  throw lastErr instanceof Error ? lastErr : new Error(`Failed to fetch ${url}`);
+}
+
+async function ensureMetaLoaded(): Promise<GalaxyStar[]> {
+  if (metaCache) return metaCache;
+  if (!metaPromise) {
+    metaPromise = fetchWithRetry("/galaxy_meta.json")
+      .then((res) => res.json() as Promise<GalaxyStar[]>)
+      .then((data) => {
+        metaCache = data;
+        return data;
+      })
+      .catch((err) => {
+        metaPromise = null;
+        throw err;
+      });
+  }
+  return metaPromise;
+}
+
+async function ensureVecsLoaded(): Promise<Int8Array> {
+  if (vecCache) return vecCache;
+  if (!vecPromise) {
+    vecPromise = fetchWithRetry("/galaxy_vectors.bin")
+      .then((res) => res.arrayBuffer())
+      .then((buf) => {
+        vecCache = new Int8Array(buf);
+        return vecCache;
+      })
+      .catch((err) => {
+        vecPromise = null;
+        throw err;
+      });
+  }
+  return vecPromise;
+}
+
+async function ensureLoaded(): Promise<{ meta: GalaxyStar[]; vecs: Int8Array }> {
+  const [meta, vecs] = await Promise.all([ensureMetaLoaded(), ensureVecsLoaded()]);
+  return { meta, vecs };
 }
 
 export async function localGetGalaxy(): Promise<GalaxyStar[]> {
-  const { meta } = await ensureLoaded();
+  const meta = await ensureMetaLoaded();
+  // Preload vectors in the background so search/neighbors are ready, without blocking star rendering.
+  void ensureVecsLoaded().catch(() => {});
   return meta;
 }
 

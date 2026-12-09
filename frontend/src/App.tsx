@@ -8,6 +8,8 @@ const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 export function App() {
   const [stars, setStars] = useState<GalaxyStar[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<GalaxyStar | null>(null);
   const [neighbors, setNeighbors] = useState<GalaxyStar[]>([]);
@@ -27,15 +29,28 @@ export function App() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  useEffect(() => {
-    if (API_URL) {
-      fetch(`${API_URL}/api/galaxy`)
-        .then((r) => r.json())
-        .then((d) => setStars(d.items ?? []))
-        .catch(() => {});
-    } else {
-      localGetGalaxy().then(setStars).catch(() => {});
+  async function loadGalaxy() {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      if (API_URL) {
+        const r = await fetch(`${API_URL}/api/galaxy`);
+        if (!r.ok) throw new Error(`HTTP ${r.status} loading galaxy`);
+        const d = await r.json();
+        setStars(d.items ?? []);
+      } else {
+        const data = await localGetGalaxy();
+        setStars(data);
+      }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load galaxy data");
+    } finally {
+      setLoading(false);
     }
+  }
+
+  useEffect(() => {
+    void loadGalaxy();
   }, []);
 
   const byId = useMemo(() => {
@@ -123,6 +138,42 @@ export function App() {
       />
 
       {/* Top HUD Search Bar */}
+      {loadError && (
+        <div style={{
+          position: "absolute",
+          top: "max(72px, calc(env(safe-area-inset-top) + 60px))",
+          left: "50%",
+          transform: "translateX(-50%)",
+          zIndex: 30,
+          background: "rgba(127, 29, 29, 0.92)",
+          border: "1px solid rgba(248, 113, 113, 0.5)",
+          color: "#fecaca",
+          borderRadius: 12,
+          padding: "10px 16px",
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          fontSize: 13,
+          backdropFilter: "blur(12px)",
+        }}>
+          <span>Failed to load galaxy: {loadError}</span>
+          <button
+            onClick={() => void loadGalaxy()}
+            style={{
+              background: "#ef4444",
+              color: "#fff",
+              border: "none",
+              borderRadius: 8,
+              padding: "6px 12px",
+              cursor: "pointer",
+              fontWeight: 600,
+              fontSize: 12,
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <div style={{
         position: "absolute",
         top: "max(12px, env(safe-area-inset-top))",
@@ -151,7 +202,9 @@ export function App() {
             <span style={{ fontWeight: 700, letterSpacing: "-0.02em", fontSize: isMobile ? 14 : 15 }}>
               3D Taste Galaxy
             </span>
-            <span style={{ fontSize: 12, color: "#94a3b8" }}>{stars.length} stars</span>
+            <span style={{ fontSize: 12, color: "#94a3b8" }}>
+              {loading ? "Loading..." : `${stars.length} stars`}
+            </span>
           </div>
 
           {isMobile && (
