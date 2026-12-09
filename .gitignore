@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.cache/
+graphify-out/
+node_modules/
+frontend/dist/
+postgres_data/
